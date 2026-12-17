@@ -2,20 +2,33 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
-// #include <time.h>
+#include <time.h>
 #include <unistd.h>
 
+#define MSG_WELCOME "Welcome in the shell ! If you need any help try 'help'"
 #define MSG_SHELL_IN "\nenseash % "
-#define MSG_TERM_CODE " ↝ "
+#define MSG_TERM_CODE " ↝ exit "
 #define MSG_EXIT "Bye bye...\n"
 #define MSG_USAGE "Usage : enseash arg1\n -h for help\n"
 #define MSG_HELP "HELP\n"
 
+#define DEFAULT_BIN_PATH "/usr/bin/"
+
 #define BUFSIZE 128
 
 char buf[BUFSIZE];
-char status_c[128];
 int pid, status;
+
+int get_time(time_t *time) {
+  struct timespec ts;
+
+  if (clock_gettime(CLOCK_REALTIME, &ts) == -1) {
+    perror("clock_gettime\n");
+    return EXIT_FAILURE;
+  }
+  *time = ts.tv_nsec;
+  return EXIT_SUCCESS;
+}
 
 int write_msg(char *msg) {
   write(STDOUT_FILENO, msg, strlen(msg));
@@ -26,7 +39,7 @@ int read_comp(char *msg) { return (strncmp(buf, msg, BUFSIZE) == 0); }
 
 int exec_prog() {
   // Concaténation du chemin
-  char path[128] = "/bin/";
+  char path[128] = DEFAULT_BIN_PATH;
   strcat(path, buf);
   path[strlen(path) - 1] = '\0'; // On enlève le '\n'
 
@@ -49,7 +62,7 @@ int exec_prog() {
 //   return EXIT_FAILURE;
 // }
 int main(void) {
-
+  write_msg(MSG_WELCOME);
   while (1) {
     // Mesage du shell
     write_msg(MSG_SHELL_IN);
@@ -62,18 +75,31 @@ int main(void) {
     if (read_comp("exit\n")) {
       write_msg(MSG_EXIT);
       return EXIT_SUCCESS;
+    } else if (read_comp("help\n")) {
+      write_msg(MSG_HELP);
     } else if (read_comp("\n")) {
       write_msg(MSG_HELP);
-      // } else if (read_comp("date\n")) {
-      //   execl("/bin/date", "/bin/date", (char *)NULL);
     } else {
-      exec_prog();
-    }
+      time_t start, finish;
 
-    sprintf(status_c, "%d", status);
-    write_msg(MSG_TERM_CODE);
-    write_msg(status_c);
-    write_msg("\n");
+      get_time(&start);
+      exec_prog();
+      get_time(&finish);
+
+      if (WIFEXITED(status)) {
+        char status_c[16], exit_msg[BUFSIZE] = MSG_TERM_CODE;
+
+        sprintf(status_c, "%d", WEXITSTATUS(status));
+        strcat(exit_msg, status_c);
+
+        strcat(exit_msg, " in ");
+        sprintf(status_c, "%ld", (finish - start) / 1000000);
+        strcat(exit_msg, status_c);
+        strcat(exit_msg, "ms\n");
+
+        write_msg(exit_msg);
+      }
+    }
   }
 
   return EXIT_SUCCESS;
