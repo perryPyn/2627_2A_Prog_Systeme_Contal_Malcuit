@@ -76,21 +76,30 @@ int main(void) {
       exit(EXIT_FAILURE);
     }
 
+    // On compare l'input avec les commandes du shell et des binaires dans le
+    // $PATH
     if (read_comp("exit\n", buf)) {
       write_msg(MSG_EXIT);
       return EXIT_SUCCESS;
-    } else if (read_comp("help\n", buf)) {
+    } else if (read_comp("help\n", buf) || read_comp("\n", buf)) {
       write_msg(MSG_HELP);
-    } else if (read_comp("\n", buf)) {
-      write_msg(MSG_HELP);
-    } else {
+    } else if (strchr(buf, '>') != NULL) { // Si char de redirection dans input
+                                           // execut progam et récupère sortie
+      FILE *fptr = fopen("file.txt", "w");
+
+      char output_char[] = "Test\nWrite in file"; // le string qui serait en sorie
+      int n = fwrite(output_char, sizeof(char), strlen(output_char), fptr);
+      fclose(fptr);
+
+    } else { // Si aucun match, on part du principe qu'on essaye de lancer un
+             // executable
       time_t start, finish;
 
       get_time(&start);
       int status = exec_prog(buf);
       get_time(&finish);
 
-      if (WIFEXITED(status)) {
+      if (WIFEXITED(status)) { // Print exit code + tps
         char status_c[16], exit_msg[BUFSIZE] = MSG_TERM_CODE;
 
         sprintf(status_c, "%d", WEXITSTATUS(status));
