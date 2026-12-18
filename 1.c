@@ -40,8 +40,17 @@ int read_comp(char *msg) { return (strncmp(buf, msg, BUFSIZE) == 0); }
 int exec_prog() {
   // Concaténation du chemin
   char path[128] = DEFAULT_BIN_PATH;
-  strcat(path, buf);
-  path[strlen(path) - 1] = '\0'; // On enlève le '\n'
+
+  int i = 0;
+  char *p = strtok(buf, " \n");
+  char *args[128];
+
+  while (p != NULL) {
+    args[i] = p;
+    p = strtok(NULL, " \n");
+    i++;
+  }
+  strcat(path, args[0]);
 
   // Création du child qui va lancer l'execution
   pid = fork();
@@ -49,7 +58,8 @@ int exec_prog() {
     wait(&status);
 
   } else {
-    execl(path, path, (char *)NULL);
+    // execl(path, path, (char *)NULL);
+    execv(path, args);
     exit(EXIT_FAILURE);
   }
 
@@ -102,5 +112,5 @@ int main(void) {
     }
   }
 
-  return EXIT_SUCCESS;
+  exit(EXIT_SUCCESS);
 }
