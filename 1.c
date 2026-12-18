@@ -12,12 +12,7 @@
 #define MSG_USAGE "Usage : enseash arg1\n -h for help\n"
 #define MSG_HELP "HELP\n"
 
-#define DEFAULT_BIN_PATH "/usr/bin/"
-
 #define BUFSIZE 128
-
-char buf[BUFSIZE];
-int pid, status;
 
 int get_time(time_t *time) {
   struct timespec ts;
@@ -35,35 +30,31 @@ int write_msg(char *msg) {
   return EXIT_SUCCESS;
 }
 
-int read_comp(char *msg) { return (strncmp(buf, msg, BUFSIZE) == 0); }
+int read_comp(char *msg, char *buf) {
+  return (strncmp(buf, msg, BUFSIZE) == 0);
+}
 
-int exec_prog() {
-  // Concaténation du chemin
-  char path[128] = DEFAULT_BIN_PATH;
-
-  int i = 0;
-  char *p = strtok(buf, " \n");
-  char *args[128];
-
-  while (p != NULL) {
-    args[i] = p;
-    p = strtok(NULL, " \n");
-    i++;
-  }
-  strcat(path, args[0]);
-
+int exec_prog(char *buf) {
   // Création du child qui va lancer l'execution
-  pid = fork();
+  int status, pid = fork();
   if (pid != 0) {
     wait(&status);
 
   } else {
-    // execl(path, path, (char *)NULL);
-    execv(path, args);
+    int i = 0;
+    char *p = strtok(buf, " \n");
+    char *args[128] = {NULL};
+
+    while (p != NULL) {
+      args[i] = p;
+      p = strtok(NULL, " \n");
+      i++;
+    }
+    execvp(args[0], args); // execvp permet de chercher de lui même dans $PATH
     exit(EXIT_FAILURE);
   }
 
-  return EXIT_SUCCESS;
+  return status;
 }
 
 // int main(int argc, char *argv[]) {
@@ -72,8 +63,11 @@ int exec_prog() {
 //   return EXIT_FAILURE;
 // }
 int main(void) {
+
   write_msg(MSG_WELCOME);
   while (1) {
+    char buf[BUFSIZE] = {}; // On impose une liste vide pour vider le buffer à
+                            // chaque nouvelle lecture
     // Mesage du shell
     write_msg(MSG_SHELL_IN);
 
@@ -82,18 +76,18 @@ int main(void) {
       exit(EXIT_FAILURE);
     }
 
-    if (read_comp("exit\n")) {
+    if (read_comp("exit\n", buf)) {
       write_msg(MSG_EXIT);
       return EXIT_SUCCESS;
-    } else if (read_comp("help\n")) {
+    } else if (read_comp("help\n", buf)) {
       write_msg(MSG_HELP);
-    } else if (read_comp("\n")) {
+    } else if (read_comp("\n", buf)) {
       write_msg(MSG_HELP);
     } else {
       time_t start, finish;
 
       get_time(&start);
-      exec_prog();
+      int status = exec_prog(buf);
       get_time(&finish);
 
       if (WIFEXITED(status)) {

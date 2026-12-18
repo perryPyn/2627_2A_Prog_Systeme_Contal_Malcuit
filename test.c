@@ -1,30 +1,49 @@
-#include <string.h>
-#define _XOPEN_SOURCE 600
-#include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/types.h>
-#include <time.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+int pid, status, ret = -1;
 
 int main(void) {
-  // char src[] = "ls -l --author";
-  char src[] = "aaa bbb\n ccc dd";
+  char *env = getenv("PATH");
+  char src[] = "ls -l";
 
   int i = 0;
   char *p = strtok(src, " \n");
-  char *argv[128];
+  char *args[128];
 
   while (p != NULL) {
-    argv[i] = p;
+    args[i] = p;
     p = strtok(NULL, " \n");
     i++;
   }
-  argv[i] = NULL;
 
   for (int a = 0; a < i; a++) {
-    printf("%s\n", argv[a]);
+    printf("%s\n", args[a]);
   }
 
-  exit(EXIT_SUCCESS);
+  char *path = strtok(env, ":");
+  char *temp;
+
+  // while (ret == -1 && path != NULL) {
+    pid = fork();
+    if (pid != 0) {
+      wait(&status);
+
+    } else {
+      usleep(1000);
+      strcat(temp, path);
+      strcat(temp, "/");
+      strcat(temp, args[0]);
+      printf("testing : %s\n", temp);
+      ret = execvp("ls", args);
+      path = strtok(NULL, ":");
+      printf("path = %s\n", path);
+    }
+  // }
+  printf("fin");
+
+  exit(EXIT_FAILURE);
 }
