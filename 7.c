@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -48,17 +49,70 @@ int extract_args(char *buf, char *args[128], char *delimiter) {
                 // juste qu'il n'y ai pas d'espace dans le nom du fichier.
     i++;
   }
+  args[i] = NULL; // Permet d'arrêter execvp dans la lecture des arguments
   return EXIT_SUCCESS;
 }
 
 int exec_prog(char *args[BUFSIZE]) {
   // Création du child qui va lancer l'execution
-  int status, pid = fork();
+  int status;
+  pid_t pid = fork();
   if (pid != 0) {
     wait(&status);
 
   } else {
     execvp(args[0], args); // execvp permet de chercher de lui même dans $PATH
+    exit(EXIT_FAILURE);
+  }
+
+  return status;
+}
+
+int exec_prog_redirect(char *args[], char output[4096]) {
+  pid_t pid;
+  int status;
+  int pipe_fd[2];
+
+  if (pipe(pipe_fd) == -1)
+    return EXIT_FAILURE;
+
+  pid = fork();
+  if (pid == -1) {
+    close(pipe_fd[0]);
+    close(pipe_fd[1]);
+    return EXIT_FAILURE;
+  }
+
+  if (pid != 0) {
+    if (close(pipe_fd[1]) == -1) {
+      close(pipe_fd[0]);
+      return EXIT_FAILURE;
+    }
+
+    size_t total = 0;
+    ssize_t n;
+
+    while (total < 4096 - 1 &&
+           (n = read(pipe_fd[0], output + total, 4096 - 1 - total)) > 0) {
+      total += (size_t)n;
+    }
+    output[total] = '\0'; // On termine par NULL string
+
+    close(pipe_fd[0]);
+    wait(&status);
+
+  } else {
+    if (close(pipe_fd[0]) == -1) {
+      exit(EXIT_FAILURE);
+    }
+
+    if (dup2(pipe_fd[1], STDOUT_FILENO) == -1) {
+      close(pipe_fd[1]);
+      exit(EXIT_FAILURE);
+    }
+    close(pipe_fd[1]);
+
+    execvp(args[0], args);
     exit(EXIT_FAILURE);
   }
 
@@ -115,9 +169,8 @@ int main(void) {
     write_msg(MSG_SHELL_IN);
 
     // Lecture de la commande
-    if (read(STDIN_FILENO, buf, BUFSIZE - 1) == -1) { // -1 for \n
+    if (read(STDIN_FILENO, buf, BUFSIZE - 1) == -1) // -1 for \n
       exit(EXIT_FAILURE);
-    }
 
     // On compare l'input avec les commandes du shell et des binaires dans le
     // $PATH
@@ -131,24 +184,19 @@ int main(void) {
     } else if (strchr(buf, '>') != NULL) { // Si redirection dans input
                                            // execut progam et récupère sortie
                                            // Commentaires ajoutés pour la q7
-      char *args[BUFSIZE] = {}, *args1[BUFSIZE];
+      char *args[BUFSIZE] = {}, *args1[BUFSIZE] = {};
+      char output[4096];
       extract_args(buf, args, ">");
-      printf("args 0 :%s\n", args[0]);
-      printf("args 1 :%s\n", args[1]);
 
       extract_args(args[0], args1, " \n"); // On extait les arguments de la
                                            // première partie de la commande
-      printf("args 0 :%s\n", args1[0]);
-      printf("args 1 :%s\n", args1[1]);
-      exec_prog(args1); // Needs pipe
-      printf("executable");
-      write_file(args[1], "test write_file\n1\n2"); // On écrit le fichier avec
-                                                    // le contenu du pipe
+      exec_prog_redirect(args1, output);
+      write_file(args[1],
+                 output); // On écrit le fichier avec le contenu du pipe
     } else { // Si aucun match, on part du principe qu'on essaye de lancer un
              // executable
-      if (launch_prog(buf) != 0) {
+      if (launch_prog(buf) != 0)
         exit(EXIT_FAILURE);
-      }
     }
   }
 

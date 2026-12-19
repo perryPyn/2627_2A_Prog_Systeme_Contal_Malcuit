@@ -1,66 +1,68 @@
+#include <err.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 #include <sys/wait.h>
-// #include <time.h>
 #include <unistd.h>
 
 #define BUFSIZE 128
 
-int extract_args(char *buf, char *args[128], char *delimiter) {
-  int i = 0;
-  char *p = strtok(buf, delimiter); // On coupe jusqu'à '>'
+int exec_prog_redirect(char *args[], char output[4096]) {
+  pid_t pid;
+  int status;
+  int pipe_fd[2];
 
-  while (p != NULL) {
-    args[i] = p;
-    p = strtok(
-        NULL,
-        " \n"); // Puis jusqu'à la fin de la ligne en pensant à enlever la
-                // fin de ligne et l'espace potentiel après ">". Il faut
-                // juste qu'il n'y ai pas d'espace dans le nom du fichier.
-    i++;
+  if (pipe(pipe_fd) == -1)
+    return EXIT_FAILURE;
+
+  pid = fork();
+  if (pid == -1) {
+    close(pipe_fd[0]);
+    close(pipe_fd[1]);
+    return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
-}
 
-int exec_prog(char *args[BUFSIZE]) {
-  // Création du child qui va lancer l'execution
-  int status, pid = fork();
   if (pid != 0) {
+    if (close(pipe_fd[1]) == -1) {
+      close(pipe_fd[0]);
+      return EXIT_FAILURE;
+    }
+
+    size_t total = 0;
+    ssize_t n;
+
+    while (total < 4096 - 1 &&
+           (n = read(pipe_fd[0], output + total, 4096 - 1 - total)) > 0) {
+      total += (size_t)n;
+    }
+    output[total] = '\0'; // On termine par NULL string
+
+    close(pipe_fd[0]);
     wait(&status);
 
+    printf("%s", output);
   } else {
-    execvp(args[0], args); // execvp permet de chercher de lui même dans $PATH
+    if (close(pipe_fd[0]) == -1) {
+      exit(EXIT_FAILURE);
+    }
+
+    if (dup2(pipe_fd[1], STDOUT_FILENO) == -1) {
+      close(pipe_fd[1]);
+      exit(EXIT_FAILURE);
+    }
+    close(pipe_fd[1]);
+
+    execvp(args[0], args);
     exit(EXIT_FAILURE);
   }
 
   return status;
 }
 
-int launch_prog(char *buf) {
-  char *args[BUFSIZE] = {};
-  extract_args(buf, args, " \n");
-
-  time_t start, finish;
-
-  int status = exec_prog(args);
-
-  return EXIT_SUCCESS;
-}
-
-int main(void) {
-  char buf[128] = {};
-  char *args[128] = {};
-  if (read(STDIN_FILENO, buf, 128 - 1) == -1) { // -1 for \n
-    exit(EXIT_FAILURE);
-  }
-  printf("buf :%s\n", buf);
-
-  // extract_args(buf, args, " \n");
-  // printf("args 0 :%s\n", args[0]);
-  // printf("args 1 :%s\n", args[1]);
-
-  launch_prog(buf);
-
-  return 0;
+int main(int argc, char *argv[]) {
+  char *args[] = {"ls", "-l", NULL};
+  char output[4096];
+  exec_prog_redirect(args, output);
+  printf("%s", output);
 }
