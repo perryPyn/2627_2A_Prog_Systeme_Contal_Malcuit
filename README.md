@@ -62,7 +62,7 @@ if (WIFEXITED(status)) {
 }
 ```
 
-On obtient bien le code de sortie après chaque commande. En revanche, les arrêts par signal (`WIFSIGNALED`) ne sont pas encore affichés.
+On obtient bien le code de sortie après chaque commande.
 
 ## 5. Mesure du temps d'exécution (`5.c`)
 
