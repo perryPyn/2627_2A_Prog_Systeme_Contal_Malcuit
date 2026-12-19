@@ -13,6 +13,7 @@
 #define MSG_HELP "HELP\n"
 
 #define BUFSIZE 128
+#define TIME_MS 1000000
 
 int get_time(time_t *time) {
   struct timespec ts;
@@ -34,27 +35,69 @@ int read_comp(char *msg, char *buf) {
   return (strncmp(buf, msg, BUFSIZE) == 0);
 }
 
-int exec_prog(char *buf) {
+int extract_args(char *buf, char *args[128], char *delimiter) {
+  int i = 0;
+  char *p = strtok(buf, delimiter); // On coupe jusqu'à '>'
+
+  while (p != NULL) {
+    args[i] = p;
+    p = strtok(
+        NULL,
+        " \n"); // Puis jusqu'à la fin de la ligne en pensant à enlever la
+                // fin de ligne et l'espace potentiel après ">". Il faut
+                // juste qu'il n'y ai pas d'espace dans le nom du fichier.
+    i++;
+  }
+  return EXIT_SUCCESS;
+}
+
+int exec_prog(char *args[BUFSIZE]) {
   // Création du child qui va lancer l'execution
   int status, pid = fork();
   if (pid != 0) {
     wait(&status);
 
   } else {
-    int i = 0;
-    char *p = strtok(buf, " \n");
-    char *args[128] = {NULL};
-
-    while (p != NULL) {
-      args[i] = p;
-      p = strtok(NULL, " \n");
-      i++;
-    }
     execvp(args[0], args); // execvp permet de chercher de lui même dans $PATH
     exit(EXIT_FAILURE);
   }
 
   return status;
+}
+
+int launch_prog(char *buf) {
+  char *args[BUFSIZE] = {};
+  extract_args(buf, args, " \n");
+
+  time_t start, finish;
+
+  get_time(&start);
+  int status = exec_prog(args);
+  get_time(&finish);
+
+  if (WIFEXITED(status)) { // Print exit code + tps
+    char temp_char[16], exit_msg[BUFSIZE] = MSG_TERM_CODE;
+
+    sprintf(temp_char, "%d", WEXITSTATUS(status));
+    strcat(exit_msg, temp_char);
+
+    strcat(exit_msg, " in ");
+    sprintf(temp_char, "%ld", (finish - start) / TIME_MS);
+    strcat(exit_msg, temp_char);
+    strcat(exit_msg, "ms\n");
+
+    write_msg(exit_msg);
+  }
+
+  return EXIT_SUCCESS;
+}
+
+int write_file(char *name, char *content) {
+  FILE *fptr = fopen(name, "w");
+  fwrite(content, sizeof(char), strlen(content), fptr);
+  fclose(fptr);
+
+  return EXIT_SUCCESS;
 }
 
 // int main(int argc, char *argv[]) {
@@ -81,36 +124,30 @@ int main(void) {
     if (read_comp("exit\n", buf)) {
       write_msg(MSG_EXIT);
       return EXIT_SUCCESS;
+
     } else if (read_comp("help\n", buf) || read_comp("\n", buf)) {
       write_msg(MSG_HELP);
-    } else if (strchr(buf, '>') != NULL) { // Si char de redirection dans input
+
+    } else if (strchr(buf, '>') != NULL) { // Si redirection dans input
                                            // execut progam et récupère sortie
-      FILE *fptr = fopen("file.txt", "w");
+                                           // Commentaires ajoutés pour la q7
+      char *args[BUFSIZE] = {}, *args1[BUFSIZE];
+      extract_args(buf, args, ">");
+      printf("args 0 :%s\n", args[0]);
+      printf("args 1 :%s\n", args[1]);
 
-      char output_char[] = "Test\nWrite in file"; // le string qui serait en sorie
-      int n = fwrite(output_char, sizeof(char), strlen(output_char), fptr);
-      fclose(fptr);
-
+      extract_args(args[0], args1, " \n"); // On extait les arguments de la
+                                           // première partie de la commande
+      printf("args 0 :%s\n", args1[0]);
+      printf("args 1 :%s\n", args1[1]);
+      exec_prog(args1); // Needs pipe
+      printf("executable");
+      write_file(args[1], "test write_file\n1\n2"); // On écrit le fichier avec
+                                                    // le contenu du pipe
     } else { // Si aucun match, on part du principe qu'on essaye de lancer un
              // executable
-      time_t start, finish;
-
-      get_time(&start);
-      int status = exec_prog(buf);
-      get_time(&finish);
-
-      if (WIFEXITED(status)) { // Print exit code + tps
-        char status_c[16], exit_msg[BUFSIZE] = MSG_TERM_CODE;
-
-        sprintf(status_c, "%d", WEXITSTATUS(status));
-        strcat(exit_msg, status_c);
-
-        strcat(exit_msg, " in ");
-        sprintf(status_c, "%ld", (finish - start) / 1000000);
-        strcat(exit_msg, status_c);
-        strcat(exit_msg, "ms\n");
-
-        write_msg(exit_msg);
+      if (launch_prog(buf) != 0) {
+        exit(EXIT_FAILURE);
       }
     }
   }
